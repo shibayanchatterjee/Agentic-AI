@@ -2,14 +2,16 @@
 
 import math
 import re
+import textwrap
 import warnings
 
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 
 BLOCKS = ["p", "div", "tr", "li", "br", "h1", "h2", "h3", "h4", "h5", "h6", "table"]
+LINE_END = "\u2029"  # Unlike a newline, this does not occur in the source by accident.
 STOP_WORDS = set(
     "a an and are as at be by company do does for from has have how in is it its of on or "
-    "that the their this to was were what which who why will with".split()
+    "that the their this to was were what which who why will with annual fiscal year".split()
 )
 
 
@@ -21,10 +23,12 @@ def html_to_text(html: str) -> str:
     for tag in soup(["script", "style", "ix:header"]):
         tag.decompose()
     for tag in soup(BLOCKS):
-        tag.append("\n")
+        # Keep each table row on one line, so that its figures stay beside its label.
+        inside = tag.find_parent(["td", "th", "table"])
+        tag.append(" " if inside and inside.name != "table" else LINE_END)
     for tag in soup(["td", "th"]):
         tag.append(" ")
-    lines = (re.sub(r"\s+", " ", line).strip() for line in soup.get_text().split("\n"))
+    lines = (re.sub(r"\s+", " ", line).strip() for line in soup.get_text().split(LINE_END))
     return "\n".join(line for line in lines if line)
 
 
@@ -32,7 +36,7 @@ def split(text: str, size: int = 1200) -> list[str]:
     """Group lines into chunks of about `size` characters, breaking up very long lines."""
     chunks, current = [], ""
     for line in text.split("\n"):
-        for piece in (line[i : i + size] for i in range(0, len(line), size)):
+        for piece in textwrap.wrap(line, size):
             if current and len(current) + len(piece) > size:
                 chunks.append(current)
                 current = ""

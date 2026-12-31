@@ -2,11 +2,13 @@ import asyncio
 
 import pytest
 from conftest import SUBMISSIONS
+from pydantic_ai.exceptions import ModelAPIError, ModelNotFoundError
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
 from stock_agent import cli
 from stock_agent.agent import build_agent
+from stock_agent.figures import unsupported
 from stock_agent.passages import html_to_text, search
 from stock_agent.sec import SecError
 
@@ -42,7 +44,8 @@ def test_warns_when_a_newer_annual_report_exists(research, monkeypatch):
     monkeypatch.setitem(SUBMISSIONS["filings"]["recent"], "reportDate", ["", "2026-12-31"])
     model, seen = scripted(("get_financials", {}), "ok")
     asyncio.run(build_agent(model).run("Revenue?", deps=research))
-    assert returned(seen[1]).startswith("WARNING: these figures are out of date")
+    assert "latest fiscal year ended 2026-12-31 and is missing" in returned(seen[1])
+    assert "stop at fiscal year end 2025-12-31" in research.notes.pop()
 
 
 def test_searches_a_filing(research):
@@ -69,6 +72,34 @@ def test_answer_from_memory_is_rejected_but_follow_ups_are_fine(research):
     assert first.output == "100."
     second = asyncio.run(agent.run("Sure?", deps=research, message_history=first.all_messages()))
     assert second.output == "Yes, 100."
+
+
+def test_invented_figure_is_sent_back_then_flagged(research):
+    invented = "Revenue was 100.00 billion USD, or $92.5 billion elsewhere."
+    model, seen = scripted(("get_financials", {}), invented, invented)
+    asyncio.run(build_agent(model).run("Revenue?", deps=research))
+    assert "$92.5" in returned(seen[2])
+    assert research.notes == {"These figures were not found in the filings used: $92.5"}
+
+
+@pytest.mark.parametrize(
+    "answer, missing",
+    [
+        ("Revenue rose 15.1% to $478.83 billion in 2026.", []),
+        ("Revenue was about 479 billion.", []),
+        ("Services brought in 96.2 billion.", []),
+        ("Revenue rose 17% to 500 billion.", ["17%", "500 billion"]),
+    ],
+)
+def test_checks_figures_against_the_evidence(answer, missing):
+    evidence = "Revenue: 478.83 billion USD (+15.1%). Services 96,169 (in millions)"
+    assert unsupported(answer, evidence) == missing
+
+
+def test_missing_model_and_stopped_ollama_get_different_advice():
+    missing = ModelNotFoundError("m", "not found")
+    assert "ollama pull m" in cli.explain(missing, "m", "url")
+    assert "Is it running?" in cli.explain(ModelAPIError("m", "refused"), "m", "url")
 
 
 def test_finds_companies_and_identifies_itself(research, requests):
@@ -111,3 +142,18 @@ def test_cli_needs_a_contact(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr("sys.argv", ["stock-agent", "AAPL", "hi"])
     assert cli.main() == 2
     assert "SEC_USER_AGENT" in capsys.readouterr().err
+
+
+def test_cli_takes_several_questions(monkeypatch, capsys, research):
+    model, _ = scripted(("get_financials", {}), "Revenue was 100.00 billion USD.", "Yes.")
+    monkeypatch.setenv("SEC_USER_AGENT", "Test Person test@test.invalid")
+    monkeypatch.setattr(cli, "OllamaModel", lambda *args, **kwargs: model)
+    monkeypatch.setattr(cli, "SecClient", lambda user_agent: research.sec)
+    monkeypatch.setattr("sys.argv", ["stock-agent", "WDG-T"])
+    questions = iter(["Revenue?", "Sure?", ""])
+    monkeypatch.setattr("builtins.input", lambda prompt: next(questions))
+    assert cli.main() == 0
+    output = capsys.readouterr().out
+    assert "Revenue was 100.00 billion USD." in output
+    assert output.count("- 10-K filed 2026-02-01: https://www.sec.gov/Archives/") == 1
+    assert "Yes." in output

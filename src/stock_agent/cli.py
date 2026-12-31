@@ -7,7 +7,12 @@ import sys
 
 from dotenv import find_dotenv, load_dotenv
 from pydantic_ai import Agent
-from pydantic_ai.exceptions import AgentRunError, ModelAPIError, ModelHTTPError
+from pydantic_ai.exceptions import (
+    AgentRunError,
+    ModelAPIError,
+    ModelNotFoundError,
+    ModelRequestRejectedError,
+)
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.ollama import OllamaModel
 from pydantic_ai.providers.ollama import OllamaProvider
@@ -16,7 +21,7 @@ from pydantic_ai.usage import UsageLimits
 from .agent import Research, build_agent
 from .sec import SecClient, SecError
 
-DEFAULT_MODEL = "qwen3.5:9b"
+DEFAULT_MODEL = "qwen3.5:4b"
 DEFAULT_BASE_URL = "http://localhost:11434/v1"
 MAX_MODEL_CALLS = 12
 
@@ -32,6 +37,8 @@ async def ask(
         usage_limits=UsageLimits(request_limit=MAX_MODEL_CALLS),
     )
     print(f"\n{result.output.strip()}\n")
+    for note in research.notes:
+        print(f"Note: {note}\n")
     if research.sources:
         print("Filings used:")
         for url, label in research.sources.items():
@@ -41,9 +48,9 @@ async def ask(
 
 
 def explain(error: AgentRunError, model: str, base_url: str) -> str:
-    if isinstance(error, ModelHTTPError) and error.status_code == 404:
+    if isinstance(error, ModelNotFoundError):
         return f"Ollama does not have the model {model}. Get it with: ollama pull {model}"
-    if isinstance(error, ModelAPIError) and not isinstance(error, ModelHTTPError):
+    if isinstance(error, ModelAPIError) and not isinstance(error, ModelRequestRejectedError):
         return f"Could not reach Ollama at {base_url}. Is it running?"
     return f"The model could not finish: {error}"
 
@@ -71,6 +78,7 @@ async def run(args: argparse.Namespace) -> int:
         history: list[ModelMessage] = []
         while question := input("> ").strip():
             research.sources.clear()
+            research.notes.clear()
             try:
                 history = await ask(agent, research, question, history)
             except AgentRunError as error:
@@ -95,6 +103,9 @@ def main() -> int:
     args = parser.parse_args()
     # Look for .env from the current folder upwards, not next to the installed package.
     load_dotenv(find_dotenv(usecwd=True))
+    # Keep Pydantic AI from printing its banner and from checking for updates online.
+    os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
+    os.environ.setdefault("PYDANTIC_AI_NO_VERSION_CHECK", "1")
     # Windows terminals can default to an encoding that lacks characters found in filings.
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")

@@ -17,11 +17,11 @@ give investment advice. Check important figures against the filings it links to.
    model:
 
    ```powershell
-   ollama pull qwen3.5:9b
+   ollama pull qwen3.5:4b
    ```
 
-   This model is about 6.6 GB. If your computer struggles with it, use `qwen3.5:4b` instead and set
-   `STOCK_AGENT_MODEL` to match in the next step.
+   This model is about 3.3 GB. If your computer has memory to spare, `qwen3.5:9b` (about 6.6 GB)
+   may give better answers. Set `STOCK_AGENT_MODEL` to match in the next step.
 
 2. In this folder, copy the settings file, open it, and put in your name and email. The SEC requires
    them from automated tools.
@@ -40,7 +40,7 @@ give investment advice. Check important figures against the filings it links to.
 ```powershell
 uv run stock-agent AAPL "How fast is revenue growing?"
 uv run stock-agent AAPL          # ask several questions in a row
-uv run stock-agent MSFT "What are the main risks?" --model qwen3.5:4b
+uv run stock-agent MSFT "What are the main risks?" --model qwen3.5:9b
 ```
 
 ### How it works
@@ -55,6 +55,10 @@ The model decides which of three tools to call:
 
 An answer given without any lookup is sent back to the model. The list of filings under each answer
 comes from the tools, so the model cannot invent a source.
+
+Amounts and percentages in an answer are compared with what the tools returned. If one does not
+match, the model is asked to fix it, and if it still does not, the answer carries a note. This
+catches invented figures, but not a real figure used for the wrong thing.
 
 ### Develop
 

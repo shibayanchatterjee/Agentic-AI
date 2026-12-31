@@ -8,7 +8,7 @@ FILING_HTML = """<html><head><title>x</title></head><body>
 <ix:header><p>hidden machine data about tariffs</p></ix:header>
 <div><span>R</span><span>isk Factors</span></div>
 <p>Our single supplier in Ohio makes every widget we sell.</p>
-<table><tr><td>Widgets</td><td>$70</td></tr></table></body></html>"""
+<table><tr><td><div>Widgets</div></td><td><div>$70</div></td></tr></table></body></html>"""
 
 
 def year(end: str, val: float, accn: str = "0000000001-26-000001", filed: str = "2026-02-01"):

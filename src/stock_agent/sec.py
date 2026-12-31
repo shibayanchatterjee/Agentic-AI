@@ -89,7 +89,8 @@ class SecClient:
             if row["ticker"].upper() == wanted:
                 return Company(int(row["cik_str"]), row["title"], wanted)
         raise SecError(
-            f"No SEC filer has the ticker {symbol}. Only companies that file with the SEC are covered."
+            f"No SEC filer has the ticker {symbol}. "
+            "Only companies that file with the SEC are covered."
         )
 
     async def company_facts(self, company: Company) -> dict:
@@ -105,6 +106,7 @@ class SecClient:
             recent["filingDate"],
             recent["reportDate"],
             recent["primaryDocument"],
+            strict=True,
         )
         return [
             Filing(
