@@ -11,6 +11,7 @@ from stock_agent.agent import build_agent
 from stock_agent.figures import unsupported
 from stock_agent.passages import html_to_text, search
 from stock_agent.sec import SecError
+from stock_agent.settings import explain
 
 
 def scripted(*steps):
@@ -98,8 +99,8 @@ def test_checks_figures_against_the_evidence(answer, missing):
 
 def test_missing_model_and_stopped_ollama_get_different_advice():
     missing = ModelNotFoundError("m", "not found")
-    assert "ollama pull m" in cli.explain(missing, "m", "url")
-    assert "Is it running?" in cli.explain(ModelAPIError("m", "refused"), "m", "url")
+    assert "ollama pull m" in explain(missing, "m")
+    assert "Is it running?" in explain(ModelAPIError("m", "refused"), "m")
 
 
 def test_finds_companies_and_identifies_itself(research, requests):
@@ -147,7 +148,7 @@ def test_cli_needs_a_contact(monkeypatch, capsys, tmp_path):
 def test_cli_takes_several_questions(monkeypatch, capsys, research):
     model, _ = scripted(("get_financials", {}), "Revenue was 100.00 billion USD.", "Yes.")
     monkeypatch.setenv("SEC_USER_AGENT", "Test Person test@test.invalid")
-    monkeypatch.setattr(cli, "OllamaModel", lambda *args, **kwargs: model)
+    monkeypatch.setattr(cli, "ollama_model", lambda name: model)
     monkeypatch.setattr(cli, "SecClient", lambda user_agent: research.sec)
     monkeypatch.setattr("sys.argv", ["stock-agent", "WDG-T"])
     questions = iter(["Revenue?", "Sure?", ""])

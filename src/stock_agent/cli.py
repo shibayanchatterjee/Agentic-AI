@@ -7,22 +7,14 @@ import sys
 
 from dotenv import find_dotenv, load_dotenv
 from pydantic_ai import Agent
-from pydantic_ai.exceptions import (
-    AgentRunError,
-    ModelAPIError,
-    ModelNotFoundError,
-    ModelRequestRejectedError,
-)
+from pydantic_ai.exceptions import AgentRunError
 from pydantic_ai.messages import ModelMessage
-from pydantic_ai.models.ollama import OllamaModel
-from pydantic_ai.providers.ollama import OllamaProvider
 from pydantic_ai.usage import UsageLimits
 
 from .agent import Research, build_agent
 from .sec import SecClient, SecError
+from .settings import DEFAULT_MODEL, explain, model_name, ollama_model, sec_contact
 
-DEFAULT_MODEL = "qwen3.5:4b"
-DEFAULT_BASE_URL = "http://localhost:11434/v1"
 MAX_MODEL_CALLS = 12
 
 
@@ -47,27 +39,18 @@ async def ask(
     return result.all_messages()
 
 
-def explain(error: AgentRunError, model: str, base_url: str) -> str:
-    if isinstance(error, ModelNotFoundError):
-        return f"Ollama does not have the model {model}. Get it with: ollama pull {model}"
-    if isinstance(error, ModelAPIError) and not isinstance(error, ModelRequestRejectedError):
-        return f"Could not reach Ollama at {base_url}. Is it running?"
-    return f"The model could not finish: {error}"
-
-
 async def run(args: argparse.Namespace) -> int:
-    user_agent = os.environ.get("SEC_USER_AGENT", "").strip()
-    if "@" not in user_agent or user_agent.endswith("@example.com"):
+    contact = sec_contact()
+    if contact is None:
         print(
             "Set SEC_USER_AGENT to your name and email, for example in a .env file. "
             "The SEC requires it. See .env.example.",
             file=sys.stderr,
         )
         return 2
-    base_url = os.environ.get("OLLAMA_BASE_URL") or DEFAULT_BASE_URL
-    model = args.model or os.environ.get("STOCK_AGENT_MODEL") or DEFAULT_MODEL
-    agent = build_agent(OllamaModel(model, provider=OllamaProvider(base_url=base_url)))
-    sec = SecClient(user_agent)
+    model = model_name(args.model)
+    agent = build_agent(ollama_model(model))
+    sec = SecClient(contact)
     try:
         research = Research(await sec.find_company(args.ticker), sec)
         print(f"{research.company.name} ({research.company.ticker}), using {model}")
@@ -82,12 +65,12 @@ async def run(args: argparse.Namespace) -> int:
             try:
                 history = await ask(agent, research, question, history)
             except AgentRunError as error:
-                print(explain(error, model, base_url), file=sys.stderr)
+                print(explain(error, model), file=sys.stderr)
         return 0
     except SecError as error:
         print(error, file=sys.stderr)
     except AgentRunError as error:
-        print(explain(error, model, base_url), file=sys.stderr)
+        print(explain(error, model), file=sys.stderr)
     except EOFError:
         return 0
     finally:

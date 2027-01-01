@@ -200,6 +200,8 @@ def summarize(facts: dict, years: int = 3) -> Summary | None:
         names = ("Revenue", "Operating income", "Net income", "Diluted EPS")
         flows = {name: quarterly[name] for name in names}
         lines += ["", *_period_lines(quarter_ends, flows, "Latest quarter", used)]
+    elif year_ends:
+        lines += ["", "No quarter after that fiscal year has been reported yet."]
 
     balance_ends = sorted(balances["Total assets"], reverse=True)[:1]
     if balance_ends:
