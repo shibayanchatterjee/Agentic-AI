@@ -37,11 +37,11 @@ class Settings(BaseModel):
 
 
 class ManualTrigger(Settings):
-    input: dict[str, Any] = Field({}, description="Values that later blocks can use")
+    input: dict[str, Any] = Field({}, description="Such as a list of companies to look up")
 
 
 class ScheduleTrigger(Settings):
-    input: dict[str, Any] = Field({}, description="Values that later blocks can use")
+    input: dict[str, Any] = Field({}, description="Such as a list of companies to look up")
     at: time = Field(description="Time of day on this computer's clock, such as 07:30")
     days: list[Literal[DAYS]] = Field(list(DAYS), min_length=1)
 
@@ -56,7 +56,7 @@ class ScheduleTrigger(Settings):
 
 
 class WebRequest(Settings):
-    url: str
+    url: str = Field(min_length=1)
     method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"] = "GET"
     headers: dict[str, str] = {}
     body: Any = Field(None, description="Sent as JSON")
@@ -69,7 +69,7 @@ class Condition(Settings):
 
 
 class Llm(Settings):
-    prompt: str
+    prompt: str = Field(min_length=1)
     instructions: str = ""
     think: bool = Field(
         False,
@@ -80,7 +80,7 @@ class Llm(Settings):
 
 
 class AgentTask(Settings):
-    task: str
+    task: str = Field(min_length=1)
     instructions: str = ""
     allowed_sites: list[str] = Field(
         [], description="Sites the agent may read, such as example.com. Empty means none"
@@ -89,8 +89,8 @@ class AgentTask(Settings):
 
 
 class StockResearch(Settings):
-    ticker: str
-    question: str
+    ticker: str = Field(min_length=1, description="Such as AAPL")
+    question: str = Field(min_length=1)
     model: str | None = Field(None, description="An Ollama model. Leave empty for the default")
 
 
@@ -160,10 +160,19 @@ async def condition(settings: Condition) -> dict:
         above = numbers[0] > numbers[1]
         return {"result": above if settings.test == "greater than" else numbers[0] < numbers[1]}
     if settings.test == "contains":
+        wanted = str(right).lower()
         if isinstance(left, list):
-            return {"result": right in left}
+            # Plain items must match whole. In results, such as an answer's text, search inside.
+            return {
+                "result": any(
+                    wanted in json.dumps(item, ensure_ascii=False).lower()
+                    if isinstance(item, (dict, list))
+                    else wanted == str(item).lower()
+                    for item in left
+                )
+            }
         text = left if isinstance(left, str) else json.dumps(left, ensure_ascii=False)
-        return {"result": str(right).lower() in text.lower()}
+        return {"result": wanted in text.lower()}
     if settings.test == "is empty":
         return {"result": left in (None, "", [], {})}
     # A setting typed into a form is text, so 5 and "5" count as equal.
@@ -287,15 +296,25 @@ class BlockType:
     label: str
     settings: type[Settings]
     run: Callable[[Any], Awaitable[dict]]
+    outputs: tuple[str, ...]  # The fields that later blocks can refer to
     is_trigger: bool = False
 
 
 BLOCKS: dict[str, BlockType] = {
-    "manual_trigger": BlockType("Start by hand", ManualTrigger, start, is_trigger=True),
-    "schedule_trigger": BlockType("Start on a schedule", ScheduleTrigger, start, is_trigger=True),
-    "web_request": BlockType("Web request", WebRequest, web_request),
-    "condition": BlockType("If / else", Condition, condition),
-    "llm": BlockType("Ask an LLM", Llm, llm),
-    "agent": BlockType("AI agent", AgentTask, agent_task),
-    "stock_research": BlockType("Stock research agent", StockResearch, stock_research),
+    "manual_trigger": BlockType(
+        "Start by hand", ManualTrigger, start, ("started_at",), is_trigger=True
+    ),
+    "schedule_trigger": BlockType(
+        "Start on a schedule", ScheduleTrigger, start, ("started_at",), is_trigger=True
+    ),
+    "web_request": BlockType("Web request", WebRequest, web_request, ("status", "body")),
+    "condition": BlockType("If / else", Condition, condition, ("result",)),
+    "llm": BlockType("Ask an LLM", Llm, llm, ("text",)),
+    "agent": BlockType("AI agent", AgentTask, agent_task, ("text", "pages")),
+    "stock_research": BlockType(
+        "Stock research agent",
+        StockResearch,
+        stock_research,
+        ("text", "company", "ticker", "sources", "notes"),
+    ),
 }

@@ -1,6 +1,6 @@
 {
   "name": "Morning stock summary",
-  "enabled": true,
+  "enabled": false,
   "blocks": [
     {
       "id": "start",

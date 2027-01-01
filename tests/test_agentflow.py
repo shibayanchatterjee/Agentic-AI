@@ -2,7 +2,6 @@ import asyncio
 import json
 import time
 from datetime import datetime
-from pathlib import Path
 
 import httpx
 import pytest
@@ -14,6 +13,7 @@ from pydantic_ai.models.function import FunctionModel
 from agentflow import blocks
 from agentflow.api import create_app
 from agentflow.blocks import ScheduleTrigger
+from agentflow.cli import EXAMPLES, open_store
 from agentflow.engine import Engine
 from agentflow.runner import run_workflow
 from agentflow.store import Store
@@ -114,8 +114,17 @@ def test_invalid_workflows_are_refused(others, links, message):
 
 
 def test_example_workflows_are_valid():
-    for path in Path("examples").glob("*.json"):
+    for path in EXAMPLES.glob("*.json"):
         Workflow.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def test_first_start_adds_the_examples_switched_off(tmp_path):
+    store = open_store(tmp_path)
+    (found,) = store.workflows().items()
+    assert not found[1].enabled
+    store.delete(found[0])
+    store.close()
+    assert open_store(tmp_path).workflows() == {}
 
 
 # Running
@@ -155,6 +164,7 @@ def test_condition_picks_a_branch_and_branches_can_rejoin(web, size, taken, skip
         ("Hello World", "contains", "world", True),
         (["AAPL"], "contains", "AAPL", True),
         (["AAPL"], "contains", "AAP", False),
+        ([{"text": "About Oslo"}], "contains", "oslo", True),
         (2, "less than", "10", True),
         ([], "is empty", None, True),
         (0, "is empty", None, False),
@@ -271,7 +281,7 @@ def api(tmp_path):
 
 def wait(api, run_id):
     for _ in range(100):
-        found = api.get(f"/runs/{run_id}").json()
+        found = api.get(f"/api/runs/{run_id}").json()
         if found["status"] != "running":
             return found
         time.sleep(0.02)
@@ -280,28 +290,37 @@ def wait(api, run_id):
 
 def test_api_needs_the_token(api):
     for header in ("Bearer wrong", "Bearer é".encode(), ""):
-        assert api.get("/workflows", headers={"Authorization": header}).status_code == 401
+        assert api.get("/api/workflows", headers={"Authorization": header}).status_code == 401
+
+
+def test_editor_is_served_and_locked_down(api):
+    page = api.get("/", headers={"Authorization": ""})
+    assert page.status_code == 200
+    assert "Agentflow" in page.text
+    assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
 
 
 def test_api_saves_runs_and_deletes(api, web):
     definition = workflow(request("x"), links=[("start", "x")]).model_dump(mode="json")
-    workflow_id = api.post("/workflows", json=definition).json()["id"]
-    renamed = api.put(f"/workflows/{workflow_id}", json=definition | {"name": "New"})
+    workflow_id = api.post("/api/workflows", json=definition).json()["id"]
+    renamed = api.put(f"/api/workflows/{workflow_id}", json=definition | {"name": "New"})
     assert renamed.json()["name"] == "New"
-    assert api.get("/workflows").json() == [{"id": workflow_id, "name": "New", "enabled": False}]
+    assert api.get("/api/workflows").json() == [
+        {"id": workflow_id, "name": "New", "enabled": False}
+    ]
 
-    run_id = api.post(f"/workflows/{workflow_id}/runs", json={"input": {"n": 1}}).json()["id"]
+    run_id = api.post(f"/api/workflows/{workflow_id}/runs", json={"input": {"n": 1}}).json()["id"]
     finished = wait(api, run_id)
     assert finished["status"] == "succeeded"
     assert [step["block"] for step in finished["steps"]] == ["start", "x"]
     assert finished["steps"][0]["output"]["n"] == 1
 
-    assert api.delete(f"/workflows/{workflow_id}").status_code == 204
-    assert api.get(f"/runs/{run_id}").status_code == 404
+    assert api.delete(f"/api/workflows/{workflow_id}").status_code == 204
+    assert api.get(f"/api/runs/{run_id}").status_code == 404
 
 
 def test_api_explains_an_invalid_workflow(api):
-    response = api.post("/workflows", json={"name": "x", "blocks": []})
+    response = api.post("/api/workflows", json={"name": "x", "blocks": []})
     assert response.status_code == 422
     assert "exactly one trigger" in response.text
 
@@ -313,15 +332,15 @@ def test_api_cancels_a_run(api, monkeypatch):
     use_model(monkeypatch, slow)
     block = {"id": "x", "type": "llm", "settings": {"prompt": "Hi"}}
     definition = workflow(block, links=[("start", "x")]).model_dump(mode="json")
-    workflow_id = api.post("/workflows", json=definition).json()["id"]
-    run_id = api.post(f"/workflows/{workflow_id}/runs").json()["id"]
-    assert api.post(f"/runs/{run_id}/cancel").status_code == 204
+    workflow_id = api.post("/api/workflows", json=definition).json()["id"]
+    run_id = api.post(f"/api/workflows/{workflow_id}/runs").json()["id"]
+    assert api.post(f"/api/runs/{run_id}/cancel").status_code == 204
     assert wait(api, run_id)["status"] == "cancelled"
-    assert api.post(f"/runs/{run_id}/cancel").status_code == 409
+    assert api.post(f"/api/runs/{run_id}/cancel").status_code == 409
 
 
 def test_api_describes_the_blocks_for_the_editor(api):
-    described = {block["type"]: block for block in api.get("/blocks").json()}
+    described = {block["type"]: block for block in api.get("/api/blocks").json()}
     assert set(described) == set(blocks.BLOCKS)
     assert "prompt" in json.dumps(described["llm"]["settings"])
 

@@ -3,8 +3,9 @@
 An app for building workflows out of connected blocks, where some blocks are AI agents. Everything
 runs on your own computer, including the AI model, through [Ollama](https://ollama.com).
 
-- **Done:** the engine, which runs workflows, and a [stock research agent](#stock-research-agent).
-- **Next:** a visual editor, then installers for Windows and Linux.
+- **Done:** a visual editor, the engine that runs workflows, and a
+  [stock research agent](#stock-research-agent).
+- **Next:** installers for Windows and Linux.
 
 ## Set up (Windows, in PowerShell)
 
@@ -30,25 +31,32 @@ runs on your own computer, including the AI model, through [Ollama](https://olla
    memory, Ollama defaults to 4k. That is too small to hold the filing passages, so the model would
    lose part of what it read.
 
-## Workflow engine
-
-Run a workflow file once and see what each block does:
-
-```powershell
-uv run agentflow run examples/morning-stocks.json
-```
-
-To research other companies, change the `tickers` list in that file.
-
-Start the engine, which saves workflows, runs them on schedule and keeps their history:
+## Build and run workflows
 
 ```powershell
 uv run agentflow serve
 ```
 
-It prints its address and a token. Programs must send the token as `Authorization: Bearer <token>`,
-and only this computer can connect. Workflows run only while the engine is running, and times missed
-while it was off are not caught up. Data is kept in `.agentflow` in your home folder.
+This starts the engine and opens the editor in your browser. The first time, it has one example, a
+morning summary of three stocks.
+
+- **Add a block** by clicking it on the left, or dragging it onto the canvas.
+- **Connect blocks** by dragging from the dot on one block's right side to the next block's left.
+- **Set up a block** by selecting it. "Insert a value" lists what earlier blocks provide.
+- **Run** saves the workflow and runs it. Select a block to see its result.
+- **See earlier runs** by clicking an empty part of the canvas.
+
+Keep the PowerShell window open. Workflows run only while the engine is running, and times missed
+while it was off are not caught up. Your workflows are kept in `.agentflow` in your home folder.
+
+Only this computer can connect, and the address the engine prints includes a private token. Do not
+share that address.
+
+You can also run a workflow file without the editor:
+
+```powershell
+uv run agentflow run src/agentflow/examples/morning-stocks.json
+```
 
 ### Blocks
 
@@ -64,9 +72,9 @@ while it was off are not caught up. Data is kept in `.agentflow` in your home fo
 
 ### Passing data between blocks
 
-Write `{{ block_id.field }}` in any setting to use an earlier block's output. Set `for_each` to a
-list to run a block once per item, and use `{{ item }}` for the current one.
-[The example](examples/morning-stocks.json) does both.
+Write `{{ block_name.field }}` in any setting to use an earlier block's output. To run a block once
+per item in a list, tick that option and use `{{ item }}` for the current one.
+[The example](src/agentflow/examples/morning-stocks.json) does both.
 
 Keep passwords and API keys out of workflow files. Put `AGENTFLOW_SECRET_MYKEY=...` in `.env`, and
 write `{{ secrets.MYKEY }}` in the workflow.
@@ -113,3 +121,16 @@ uv run ruff check
 ```
 
 The tests use a scripted model and made-up web replies, so they need neither Ollama nor the network.
+
+The editor's source is in `web`, and needs [Node](https://nodejs.org). The built copy in
+`src/agentflow/web` is part of the repo, so rebuild it after each change:
+
+```powershell
+cd web
+npm install
+npm test
+npm run build
+```
+
+For a live preview, run `uv run agentflow serve --no-browser` in one window and `npm run dev` in
+another, then add the `#token=...` part of the engine's address to the preview's address.

@@ -13,7 +13,10 @@ from dotenv import find_dotenv, load_dotenv
 from pydantic import ValidationError
 
 from .runner import Step, run_workflow
+from .store import Store
 from .workflow import Workflow
+
+EXAMPLES = Path(__file__).parent / "examples"
 
 
 def data_folder() -> Path:
@@ -31,7 +34,18 @@ def read_token(folder: Path) -> str:
     return path.read_text(encoding="utf-8").strip()
 
 
-def load(path: str) -> Workflow:
+def open_store(folder: Path) -> Store:
+    """Open the saved workflows. The very first time, add the examples."""
+    path = folder / "agentflow.db"
+    is_new = not path.exists()
+    store = Store(path)
+    if is_new:
+        for example in EXAMPLES.glob("*.json"):
+            store.save(load(example))
+    return store
+
+
+def load(path: str | Path) -> Workflow:
     try:
         return Workflow.model_validate_json(Path(path).read_text(encoding="utf-8"))
     except OSError as error:
@@ -71,23 +85,31 @@ def show(step: Step) -> None:
             print(f"  {text[:500]}{'...' if len(text) > 500 else ''}")
 
 
-def serve(port: int) -> None:
+def serve(port: int, open_editor: bool) -> None:
+    import threading
+    import webbrowser
+
     import uvicorn
 
     from .api import create_app
-    from .store import Store
 
     folder = data_folder()
     token = read_token(folder)
-    print(f"Engine: http://127.0.0.1:{port}  (API guide at /docs)")
-    print(f"Token:  {token}")
+    # The part after # never leaves the browser. The editor reads the token from it.
+    address = f"http://127.0.0.1:{port}/#token={token}"
+    print(f"Editor: {address}")
     print(f"Data:   {folder}")
+    print("Keep this window open. Press Ctrl+C to stop the engine.")
+    if open_editor:
+        timer = threading.Timer(1.5, webbrowser.open, [address])
+        timer.daemon = True
+        timer.start()
     logging.basicConfig(format="%(asctime)s %(message)s")
     # Only our own messages: HTTP libraries log full addresses, which can hold secrets.
     logging.getLogger("agentflow").setLevel(logging.INFO)
     # 127.0.0.1 keeps the engine off the network until there is proper sign-in.
     uvicorn.run(
-        create_app(Store(folder / "agentflow.db"), token),
+        create_app(open_store(folder), token),
         host="127.0.0.1",
         port=port,
         log_level="warning",
@@ -100,8 +122,9 @@ def main() -> int:
     run = commands.add_parser("run", help="run a workflow file once and print each block's result")
     run.add_argument("file")
     run.add_argument("--input", action="append", default=[], metavar="NAME=VALUE")
-    server = commands.add_parser("serve", help="start the engine, its API and the schedules")
+    server = commands.add_parser("serve", help="start the engine and open the editor")
     server.add_argument("--port", type=int, default=8484)
+    server.add_argument("--no-browser", action="store_true", help="do not open the editor")
     args = parser.parse_args()
 
     load_dotenv(find_dotenv(usecwd=True))
@@ -111,7 +134,7 @@ def main() -> int:
         stream.reconfigure(encoding="utf-8", errors="replace")
     try:
         if args.command == "serve":
-            serve(args.port)
+            serve(args.port, not args.no_browser)
             return 0
         status = asyncio.run(run_workflow(load(args.file), parse_input(args.input), show))
         return 0 if status == "succeeded" else 1
