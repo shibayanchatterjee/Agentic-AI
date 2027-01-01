@@ -36,8 +36,9 @@ Run a workflow file once and see what each block does:
 
 ```powershell
 uv run agentflow run examples/morning-stocks.json
-uv run agentflow run examples/morning-stocks.json --input 'tickers=[\"TSLA\"]'
 ```
+
+To research other companies, change the `tickers` list in that file.
 
 Start the engine, which saves workflows, runs them on schedule and keeps their history:
 
