@@ -1,0 +1,39 @@
+{
+  "name": "Morning stock summary",
+  "enabled": false,
+  "blocks": [
+    {
+      "id": "start",
+      "type": "schedule_trigger",
+      "settings": {
+        "at": "07:00",
+        "days": ["mon", "tue", "wed", "thu", "fri"],
+        "input": { "tickers": ["AAPL", "MSFT", "NVDA"] }
+      },
+      "position": { "x": 0, "y": 0 }
+    },
+    {
+      "id": "research",
+      "type": "stock_research",
+      "for_each": "{{ start.tickers }}",
+      "settings": {
+        "ticker": "{{ item }}",
+        "question": "How did revenue and net income change in the latest fiscal year and the latest quarter?"
+      },
+      "position": { "x": 260, "y": 0 }
+    },
+    {
+      "id": "summary",
+      "type": "llm",
+      "settings": {
+        "instructions": "Use only the research you are given, and copy its figures exactly. Do not explain why figures changed unless the research says so.",
+        "prompt": "Write a short morning summary with one bullet point per company, based on this research:\n\n{{ research }}"
+      },
+      "position": { "x": 520, "y": 0 }
+    }
+  ],
+  "connections": [
+    { "source": "start", "target": "research" },
+    { "source": "research", "target": "summary" }
+  ]
+}
